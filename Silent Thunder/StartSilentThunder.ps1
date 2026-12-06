@@ -1,7 +1,7 @@
 # PowerShell script for starting Silent Thunder: A-10 Tank Killer 2
 # Note: All paths are examples and should be changed as required
 
-# Mount CD-ROM, clear any existing mounts first & syntax 
+# Mount CD-ROM, clear any existing mounts first using & syntax 
 & "C:\Program Files\DAEMON Tools Lite\DTCommandLine.exe" --remove_all
 & "C:\Program Files\DAEMON Tools Lite\DTCommandLine.exe" -m -t "dt" -l "F" -p "E:\Games\Win\Silent Thunder setup\cd\SilentThunder.cue"
 
