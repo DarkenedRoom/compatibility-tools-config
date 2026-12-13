@@ -1,0 +1,116 @@
+video:
+  resolution: "desktop"          # "app" | "desktop" | "1920x1080"
+  scaling: "aspect"     # "stretch" | "aspect" | "aspect_fill" | "integer"
+  window_mode: "windowed_fullscreen"    # "windowed" | "windowed_fullscreen" | "fullscreen"
+  vsync: true
+  fps_cap: 0
+  anisotropic_filtering: 16
+  render_profile: 1
+  anti_aliasing: 2
+
+ddraw:
+  compat:
+    16bpp: false
+
+joystick:
+  profile: driving
+
+hooks:
+  enabled: true
+  winmm:
+    enabled: true
+  write_overlay:
+    enabled: true
+    user_dir: "%APPDATA%\\RetroBridge\\iF22v50"
+    mode: all_writes
+  registry:
+    enabled: true
+    storage: registry.reg
+    base: registry.base.reg
+    mode: overlay
+  workarounds:
+    # Start the game's millisecond clock at zero rather than at however long
+    # Windows has been up.
+    rebase_time: true
+    # -1 leaves the choice to Windows. One core does not help this game and
+    # costs frame rate.
+    cpu_cores: -1
+    force_16bit: false
+
+  patches:
+    enabled: true
+
+    list:
+      # ---------------------------------------------------------------------
+      - id: if22-async-insert
+        title: "Stop the file reader losing requests (freeze on leaving a flight)"
+        description: >
+          iF-22 reads terrain and scene files on a background thread from a list
+          of requests. Putting a new request at the front of that list copies
+          the others up one place — but it copies from the bottom up over a
+          region that overlaps itself, so every request already there is
+          overwritten with the first. A part of the scene that was still being
+          read is then never read, the game waits for it forever, and the flight
+          never ends — or, mid-flight, the terrain stops arriving. This makes the
+          copy go from the top down, which is what it was always meant to do.
+          See RETROBRIDGE-PATCHES.txt in this folder.
+        # Not yours to change: without it the game cannot reliably leave a
+        # flight.
+        enabled: always
+        required: true
+
+        match:
+          exe: "IF22.EXE"
+          timestamp: "1998-03-05 21:02:01"
+          size_of_image: 0x225000
+          file_size: 1946112
+          # The strictest gate there is, if you want it — it refuses any copy
+          # that differs by one byte:
+          # sha256: "7f2f72aac10c4da76d441e57be3a46ab6f8870fb701ef31de4575d2bbb535f51"
+
+        writes:
+          # Async_Insert, the request-list shift. `ebx` is the channel, `ebp`
+          # the position (always 0), entries start at channel+0x18 and are 24
+          # bytes each, the count is at channel+0x4D0. The original computes
+          # the byte length and copies upward with rep movsd; the replacement
+          # keeps every register the following code relies on (`edx` = the
+          # entry being inserted at) and copies the same bytes downward.
+          - at: 0x5A025A
+            expect: |
+              8D 45 01           # lea  eax, [ebp+1]
+              8D 04 40           # lea  eax, [eax+eax*2]
+              8D 14 C3           # lea  edx, [ebx+eax*8]        entry[pos]
+              8B 83 D0 04 00 00  # mov  eax, [ebx+0x4D0]        count
+              2B C5              # sub  eax, ebp                count - pos
+              8B F2              # mov  esi, edx                source = entry[pos]
+              8D 0C 40           # lea  ecx, [eax+eax*2]
+              8D 45 02           # lea  eax, [ebp+2]
+              C1 E1 03           # shl  ecx, 3                  bytes = 24*(count-pos)
+              8D 04 40           # lea  eax, [eax+eax*2]
+              8D 3C C3           # lea  edi, [ebx+eax*8]        destination = entry[pos+1]
+              8B C1              # mov  eax, ecx
+              C1 E9 02           # shr  ecx, 2
+              F3 A5              # rep movsd                    upward, over itself
+              8B C8              # mov  ecx, eax
+              83 E1 03           # and  ecx, 3
+              F3 A4              # rep movsb
+            write: |
+              8D 45 01           # lea  eax, [ebp+1]
+              8D 04 40           # lea  eax, [eax+eax*2]
+              8D 14 C3           # lea  edx, [ebx+eax*8]        entry[pos]
+              8B 8B D0 04 00 00  # mov  ecx, [ebx+0x4D0]        count
+              2B CD              # sub  ecx, ebp                count - pos
+              8D 0C 49           # lea  ecx, [ecx+ecx*2]
+              03 C9              # add  ecx, ecx                dwords = 6*(count-pos)
+              8D 74 8A FC        # lea  esi, [edx+ecx*4-4]      last dword of entry[count-1]
+              8D 7E 18           # lea  edi, [esi+0x18]         last dword of entry[count]
+              FD                 # std
+              F3 A5              # rep movsd                    downward: nothing is
+              FC                 # cld                          overwritten before it is read
+            pad: nop
+
+mounts:
+  - type: cdrom
+    drive: D
+    volume_label: "IF22"
+    source: ""
